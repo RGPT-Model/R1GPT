@@ -1,3 +1,4 @@
+import argparse
 import sys
 import torch
 import torch.nn as nn
@@ -14,6 +15,7 @@ BLOCK_SIZE = 64
 # ANSI Colors for premium CLI experience
 BLUE = "\033[94m"
 GREEN = "\033[92m"
+RED = "\033[91m"
 YELLOW = "\033[93m"
 CYAN = "\033[96m"
 MAGENTA = "\033[95m"
@@ -139,6 +141,10 @@ def generate_stream(model, idx, max_new_tokens, temperature=0.6, top_k=10):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="R1GPT text completion and R1Lang generation")
+    parser.add_argument("--checkpoint", default="r1gpt_v2.pt", help="Text model weights")
+    args = parser.parse_args()
+    code_model = None
     print(f"{CYAN}{BOLD}==================================================")
     print("        R1GPT v2 - Interactive CLI Chat           ")
     print(f"=================================================={RESET}")
@@ -167,9 +173,8 @@ def main():
         model = GPTLanguageModel(vocab_size)
         print(f" {GREEN}Done.{RESET}")
         
-        print(f"{YELLOW}Loading checkpoint 'r1gpt_v2.pt'...{RESET}", end="", flush=True)
-        checkpoint_path = "r1gpt_v2.pt"
-        model.load_state_dict(torch.load(checkpoint_path, map_location=device))
+        print(f"{YELLOW}Loading checkpoint '{args.checkpoint}'...{RESET}", end="", flush=True)
+        model.load_state_dict(torch.load(args.checkpoint, map_location=device, weights_only=True))
         model.to(device)
         model.eval()
         print(f" {GREEN}Done. Model ready!{RESET}")
@@ -181,6 +186,7 @@ def main():
     print("Instructions:")
     print(" - Type your prompt and press Enter.")
     print(" - The model will autoregressively complete/reply to it.")
+    print(" - Use '/code (A+B)*C' or '/code sort X' to generate R1Lang.")
     print(" - Type 'exit', 'quit', or '/exit' to quit.")
     print(f"--------------------------------------------------{RESET}\n")
 
@@ -196,6 +202,15 @@ def main():
             if prompt.strip().lower() in ["exit", "quit", "/exit"]:
                 print(f"\n{MAGENTA}Goodbye!{RESET}")
                 break
+
+            if prompt.startswith("/code "):
+                import r1code
+                import r1lang
+                if code_model is None:
+                    code_model = r1code.load_model()
+                program = r1code.generate(code_model, [prompt[6:]])[0]
+                print(f"{BOLD}{GREEN}R1Lang:{RESET} {r1lang.decode(program)}")
+                continue
 
             # Encode prompt. If empty because of unseen chars, fallback to space
             encoded_prompt = encode(prompt)
@@ -220,7 +235,7 @@ def main():
                 
             print("\n")  # Newline after done
             
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, EOFError):
             print(f"\n\n{MAGENTA}Goodbye! (Session interrupted){RESET}")
             break
         except Exception as e:

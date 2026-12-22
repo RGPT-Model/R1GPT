@@ -10,6 +10,35 @@ R1GPT is a from-scratch implementation of the GPT (Generative Pre-trained Transf
 
 This is **v2** — trained on WikiText (13M characters) with a full BPE tokenizer pipeline, dropout regularization, learning rate scheduling, and checkpoint saving.
 
+## Try R1Lang
+
+R1GPT now has a separate programming checkpoint. It reads a short prompt, predicts instruction IDs, and runs them in a small interpreter. After installing PyTorch, run these commands from the repository root. Both text and programming weights are included.
+
+```bash
+python r1code.py "(A+B)*C" --a 5 --b 3 --c 2
+python r1code.py "binary search" --a 7 --x 1 4 7 9
+python r1code.py "sort X" --x 4 -1 3 2
+```
+
+The first example generates `RET MUL ADD A B C` and returns **16**. In `python chat.py`, type `/code (A+B)*C` to see the generated program. Ordinary text completion continues to use the text checkpoint.
+
+This experiment covers short arithmetic expressions and four trained array programs. See the [R1Lang reference and evaluation](docs/r1lang.md) for the grammar, training commands, and limits.
+
+## Try the tuned text model
+
+```bash
+python chat.py --checkpoint r1gpt_text.pt
+```
+
+The text and programming runs started independently from the same local v2 weights. The text run used 2,000 additional AdamW updates with a batch size of 16 and a cosine learning-rate schedule from 0.00025 to 0.00001. The original checkpoint remains the default for `chat.py`.
+
+| Local WikiText run | Validation loss | Test loss | Test perplexity |
+| --- | ---: | ---: | ---: |
+| Starting weights | 2.19331 | 2.11159 | 8.261 |
+| Tuned, step 2,000 | 2.18588 | 2.10603 | 8.216 |
+
+`tune_text.py` trains on the first 90% of encoded tokens. It selects the checkpoint on 601 fixed windows from the next 5% and compares both models on 384,512 prediction targets from the last 5%. The starting weights differ from the older v2 weights in this repository. These numbers measure a small improvement on this split.
+
 ---
 
 ## Architecture Overview
@@ -19,7 +48,7 @@ This is **v2** — trained on WikiText (13M characters) with a full BPE tokenize
                              │
                     ┌────────▼────────┐
                     │  BPE Tokenizer  │   tokenizer_v2.py
-                    │  (100 merges)   │
+                    │  (500 merges)   │
                     └────────┬────────┘
                              │ token IDs
                     ┌────────▼────────┐
@@ -72,9 +101,9 @@ This is **v2** — trained on WikiText (13M characters) with a full BPE tokenize
 | Parameter | Value |
 |---|---|
 | Architecture | Decoder-only Transformer |
-| Tokenizer | BPE (100 merges, `tokenizer_v2.py`) |
+| Tokenizer | BPE (500 merges, `tokenizer_v2.py`) |
 | Dataset | WikiText (13.1M characters) |
-| Vocabulary Size | 165 BPE tokens |
+| Vocabulary Size | 783 BPE tokens |
 | Char Vocab (raw) | 283 unique characters |
 | Embedding Dimension (`n_embd`) | 128 |
 | Context Length (`block_size`) | 64 tokens |
@@ -84,7 +113,7 @@ This is **v2** — trained on WikiText (13M characters) with a full BPE tokenize
 | Feed-Forward Hidden Size | 512 (`4 × n_embd`) |
 | Normalization | Pre-LayerNorm |
 | Regularization | Dropout `p=0.2` |
-| Total Parameters | ~873K |
+| Total Parameters | 1,001,231 |
 
 ### v1 — Tiny Corpus (Archived)
 
@@ -115,7 +144,7 @@ This is **v2** — trained on WikiText (13M characters) with a full BPE tokenize
 
 ---
 
-## Training Loss Progression — v2 (WikiText)
+## Historical training run — v2 (WikiText, earlier tokenizer)
 
 ```
 Step     Loss (Train)   Loss (Val)    LR
@@ -133,7 +162,7 @@ Step 4500   1.5614        1.5043       0.000063  █████▎
 Final       1.6086        —            —
 ```
 
-> Initial loss of `~5.07` reflects the larger WikiText vocabulary (283 raw chars). The model converges to `~1.50` validation loss, demonstrating clear and consistent learning across all 5000 steps. Training and validation loss track each other closely, indicating minimal overfitting thanks to dropout.
+> The historical run used a different vocabulary. Its per-token loss cannot be compared directly with results from the current 783-token checkpoint.
 
 ---
 
@@ -165,7 +194,7 @@ The model has learned:
 
 The custom Byte-Pair Encoding tokenizer (`tokenizer_v2.py`) learns subword merge rules from the training corpus.
 
-### First 20 Learned Merges (WikiText)
+### Selected Merges From the Earlier WikiText Tokenizer
 
 | Merge # | Pair | Result | Why frequent? |
 |---|---|---|---|
@@ -354,7 +383,9 @@ dataset_file = "wikitext.txt"    # 13M chars
 # dataset_file = "shakespeare.txt"  # 1.1M chars
 ```
 
-**5. Train the GPT model**
+**5. Optionally train the GPT model**
+
+Skip to step 6 to use the supplied weights. Running `head.py` writes to `r1gpt_v2.pt`. To continue training into a separate file, use `python tune_text.py`.
 
 ```bash
 python head.py
@@ -393,7 +424,7 @@ This project was built to understand how GPT works **from the ground up**, not j
 | Version | Dataset | Tokenizer | Val Loss | Status |
 |---------|---------|-----------|----------|--------|
 | v1 | 3-line corpus (36 chars) | Character | ~0.077 | ✅ Complete |
-| v2 | WikiText (13.1M chars) | BPE (100 merges) | ~1.504 | ✅ Complete |
+| v2 (historical) | WikiText (13.1M chars) | Earlier tokenizer | ~1.504 | ✅ Complete |
 
 ---
 
